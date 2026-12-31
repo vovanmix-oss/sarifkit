@@ -12,7 +12,7 @@ Zero-dependency, strictly typed Python 3.10+ SDK and CLI for **OASIS SARIF 2.1.0
 ## Installation
 
 ```bash
-pip install sarifkit
+pip install sarifkit-py
 ```
 
 ## CLI Usage
