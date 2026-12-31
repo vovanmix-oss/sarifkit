@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sarifkit"
+name = "sarifkit-py"
 version = "0.1.0"
 description = "Zero-dependency typed Python 3.10+ OASIS SARIF 2.1.0 + Errata 01 object model, validator, fingerprinter, multi-shard merger, git-diff baseline gate, and JUnit XML converter."
 readme = "README.md"
