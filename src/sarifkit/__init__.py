@@ -1,5 +1,5 @@
 from .convert import junit_xml_to_sarif, sarif_to_github_annotations, sarif_to_junit_xml
-from .diff import SarifDiffReport, diff_sarif_logs, parse_unified_diff_line_map
+from .diff import SarifDiffReport, diff_sarif_logs, parse_unified_diff_line_map, parse_unified_diff_renames
 from .fingerprint import compute_line_fingerprint, fnv1a64_hex, normalize_artifact_uri
 from .merge import merge_sarif_logs
 from .model import (
@@ -27,7 +27,7 @@ from .model import (
 )
 from .validator import ValidationIssue, validate_sarif
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 __all__ = [
     "__version__",
     "SARIF_SCHEMA_URL",
@@ -60,6 +60,7 @@ __all__ = [
     "merge_sarif_logs",
     "normalize_artifact_uri",
     "parse_unified_diff_line_map",
+    "parse_unified_diff_renames",
     "sarif_to_github_annotations",
     "sarif_to_junit_xml",
     "validate_sarif",

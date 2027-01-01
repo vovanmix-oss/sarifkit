@@ -4,8 +4,6 @@ on:
   release:
     types: [published]
   workflow_dispatch:
-  schedule:
-    - cron: '21 22 31 12 *'
 
 permissions:
   contents: read
@@ -19,9 +17,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install --upgrade pip pytest build twine "packaging>=24.2"
+      - run: python -m pip install --upgrade pip pytest pytest-cov hypothesis build twine "packaging>=24.2"
       - run: python -m pip install -e .
-      - run: pytest -q
+      - run: pytest -q --cov=sarifkit --cov-branch --cov-fail-under=90
       - run: python -m build
       - name: Check PYPI_API_TOKEN availability
         id: check_token

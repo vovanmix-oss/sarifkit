@@ -4,6 +4,7 @@ import argparse
 import json
 import pathlib
 import sys
+import xml.etree.ElementTree as ET
 
 from .convert import junit_xml_to_sarif, sarif_to_github_annotations, sarif_to_junit_xml
 from .diff import diff_sarif_logs
@@ -12,6 +13,12 @@ from .model import SarifLog
 from .validator import validate_sarif
 
 LEVEL_RANK = {"none": 0, "note": 1, "warning": 2, "error": 3}
+
+
+def _read_input(source: str) -> str:
+    if source == "-":
+        return sys.stdin.read()
+    return pathlib.Path(source).read_text(encoding="utf-8")
 
 
 def run_cli(argv: list[str] | None = None) -> int:
@@ -45,11 +52,14 @@ def run_cli(argv: list[str] | None = None) -> int:
     p_ann = sub.add_parser("annotate", help="Emit GitHub Actions workflow commands")
     p_ann.add_argument("input")
 
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return int(exc.code) if isinstance(exc.code, int) else 2
 
     try:
         if args.cmd == "validate":
-            raw = json.loads(pathlib.Path(args.input).read_text(encoding="utf-8"))
+            raw = json.loads(_read_input(args.input))
             issues = validate_sarif(raw)
             if args.as_json:
                 sys.stdout.write(
@@ -71,15 +81,15 @@ def run_cli(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "merge":
-            logs = [SarifLog.from_json(pathlib.Path(p).read_text(encoding="utf-8")) for p in args.inputs]
+            logs = [SarifLog.from_json(_read_input(p)) for p in args.inputs]
             merged = merge_sarif_logs(logs)
             _emit(args.output, merged.to_json() + "\n")
             return 0
 
         if args.cmd == "diff":
-            base = SarifLog.from_json(pathlib.Path(args.base).read_text(encoding="utf-8"))
-            head = SarifLog.from_json(pathlib.Path(args.head).read_text(encoding="utf-8"))
-            patch = pathlib.Path(args.patch).read_text(encoding="utf-8") if args.patch else None
+            base = SarifLog.from_json(_read_input(args.base))
+            head = SarifLog.from_json(_read_input(args.head))
+            patch = _read_input(args.patch) if args.patch else None
             rep = diff_sarif_logs(base, head, unified_diff=patch)
             fmt = "json" if args.as_json else args.format
             if fmt == "markdown":
@@ -105,25 +115,22 @@ def run_cli(argv: list[str] | None = None) -> int:
             return 0
 
         if args.cmd == "to-junit":
-            log = SarifLog.from_json(pathlib.Path(args.input).read_text(encoding="utf-8"))
+            log = SarifLog.from_json(_read_input(args.input))
             _emit(args.output, sarif_to_junit_xml(log))
             return 0
 
         if args.cmd == "from-junit":
-            xml = pathlib.Path(args.input).read_text(encoding="utf-8")
+            xml = _read_input(args.input)
             _emit(args.output, junit_xml_to_sarif(xml).to_json() + "\n")
             return 0
 
-        if args.cmd == "annotate":
-            log = SarifLog.from_json(pathlib.Path(args.input).read_text(encoding="utf-8"))
-            for line in sarif_to_github_annotations(log):
-                sys.stdout.write(line + "\n")
-            return 0
-    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        default_log = SarifLog.from_json(_read_input(args.input))
+        for line in sarif_to_github_annotations(default_log):
+            sys.stdout.write(line + "\n")
+        return 0
+    except (OSError, json.JSONDecodeError, ValueError, ET.ParseError) as exc:
         sys.stderr.write(f"sarifkit error: {exc}\n")
         return 2
-
-    return 2
 
 
 def _emit(target: str, text: str) -> None:

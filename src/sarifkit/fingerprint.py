@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import posixpath
 import re
 from urllib.parse import unquote
 
 _WS_RUN_RE = re.compile(r"\s+")
+_DRIVE_RE = re.compile(r"^([A-Za-z]):")
 
 
 def fnv1a64_hex(text: str) -> str:
@@ -28,29 +28,36 @@ def compute_line_fingerprint(
     return f"{fnv1a64_hex(seed)}:{max(1, int(scope_index))}"
 
 
+def _strip_file_scheme(path_str: str) -> str:
+    if path_str.startswith("file://localhost/"):
+        return path_str[len("file://localhost/") :]
+    if path_str.startswith("file:///"):
+        return path_str[len("file:///") :]
+    if path_str.startswith("file://"):
+        return path_str[len("file://") :]
+    return path_str
+
+
+def _lower_drive(path_str: str) -> str:
+    return _DRIVE_RE.sub(lambda m: f"{m.group(1).lower()}:", path_str)
+
+
 def normalize_artifact_uri(raw_path: str, workspace_root: str | None = None) -> str:
     """Normalizes Windows/file:// paths into clean workspace-relative POSIX URIs."""
-    p = unquote(raw_path.strip()).replace("\\", "/")
-    if p.startswith("file://localhost/"):
-        p = p[len("file://localhost/") :]
-    elif p.startswith("file:///"):
-        p = p[len("file:///") :]
-    elif p.startswith("file://"):
-        p = p[len("file://") :]
+    p = _strip_file_scheme(unquote(raw_path.strip()).replace("\\", "/"))
 
-    # Strip Windows drive letter prefix if workspace_root also stripped or bare
     if workspace_root:
-        ws = workspace_root.strip().replace("\\", "/").rstrip("/")
-        if ws.startswith("file:///"):
-            ws = ws[len("file:///") :]
-        ws_no_lead = ws.lstrip("/")
-        p_no_lead = p.lstrip("/")
-        if p == ws or p_no_lead == ws_no_lead:
+        ws = _strip_file_scheme(unquote(workspace_root.strip()).replace("\\", "/")).rstrip("/")
+        p_cmp = _lower_drive(p)
+        ws_cmp = _lower_drive(ws)
+        ws_no_lead = ws_cmp.lstrip("/")
+        p_no_lead = _lower_drive(p.lstrip("/"))
+        if p_cmp == ws_cmp or (ws_no_lead and p_no_lead == ws_no_lead):
             return "."
-        if p.startswith(ws + "/"):
+        if ws_cmp and p_cmp.startswith(ws_cmp + "/"):
             p = p[len(ws) + 1 :]
         elif ws_no_lead and p_no_lead.startswith(ws_no_lead + "/"):
-            p = p_no_lead[len(ws_no_lead) + 1 :]
+            p = p.lstrip("/")[len(ws_no_lead) + 1 :]
 
     p = re.sub(r"^[A-Za-z]:/+", "", p).lstrip("/")
     while p.startswith("./"):

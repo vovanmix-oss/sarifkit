@@ -3,10 +3,14 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 
-from .model import Result, Run, SarifBuilder, SarifLog
+from .model import SarifBuilder, SarifLog
 
 _INVALID_XML10_RE = re.compile(r"[\x00-\x08\x0B\x0C\x0E-\x1F\uD800-\uDFFF\uFFFE\uFFFF]")
-_STACK_LOC_RE = re.compile(r'(?:File\s+"([^"]+)",\s+line\s+(\d+))|(?:([A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+):(\d+)(?::(\d+))?)')
+_XML_COMMENT_OR_CDATA_RE = re.compile(r"<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>")
+_XML_DTD_RE = re.compile(r"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+_STACK_LOC_RE = re.compile(
+    r'(?:File\s+"([^"]+)",\s+line\s+(\d+))|(?:([A-Za-z0-9_./\\-]+\.[A-Za-z0-9]+):(\d+)(?::(\d+))?)'
+)
 
 
 def _clean_xml(s: str) -> str:
@@ -20,7 +24,8 @@ def sarif_to_junit_xml(log: SarifLog, *, fail_on_levels: set[str] | None = None)
     total_failures = 0
 
     for run in log.runs:
-        suite = ET.SubElement(root, "testsuite", {"name": run.tool.driver.name})
+        driver_name = _clean_xml(run.tool.driver.name)
+        suite = ET.SubElement(root, "testsuite", {"name": driver_name})
         s_tests = 0
         s_fails = 0
         for res in run.results:
@@ -40,8 +45,10 @@ def sarif_to_junit_xml(log: SarifLog, *, fail_on_levels: set[str] | None = None)
                 suite,
                 "testcase",
                 {
-                    "name": _clean_xml(f"{res.rule_id or 'finding'} ({uri}:{ln})" if uri else (res.rule_id or "finding")),
-                    "classname": _clean_xml(uri or run.tool.driver.name),
+                    "name": _clean_xml(
+                        f"{res.rule_id or 'finding'} ({uri}:{ln})" if uri else (res.rule_id or "finding")
+                    ),
+                    "classname": _clean_xml(uri) if uri else driver_name,
                     "file": _clean_xml(uri),
                     "line": str(ln),
                 },
@@ -57,7 +64,7 @@ def sarif_to_junit_xml(log: SarifLog, *, fail_on_levels: set[str] | None = None)
 
         if s_tests == 0:
             s_tests = 1
-            ET.SubElement(suite, "testcase", {"name": "clean-scan", "classname": run.tool.driver.name})
+            ET.SubElement(suite, "testcase", {"name": "clean-scan", "classname": driver_name})
 
         suite.set("tests", str(s_tests))
         suite.set("failures", str(s_fails))
@@ -70,9 +77,8 @@ def sarif_to_junit_xml(log: SarifLog, *, fail_on_levels: set[str] | None = None)
 
 
 def junit_xml_to_sarif(xml_text: str, *, tool_name: str = "junit", workspace_root: str | None = None) -> SarifLog:
-    # Forbid DOCTYPE / entity expansion bombs before parsing
-    upper_xml = xml_text.upper()
-    if "<!ENTITY" in upper_xml or "<!DOCTYPE" in upper_xml:
+    stripped = _XML_COMMENT_OR_CDATA_RE.sub("", xml_text)
+    if _XML_DTD_RE.search(stripped):
         raise ValueError("XML DOCTYPE and custom entities are forbidden.")
     root = ET.fromstring(_clean_xml(xml_text))
     suites = [root] if root.tag.endswith("testsuite") else list(root.iter("testsuite"))

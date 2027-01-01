@@ -20,7 +20,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - run: python -m pip install --upgrade pip pytest build
+      - run: python -m pip install --upgrade pip pytest pytest-cov hypothesis mypy build
       - run: python -m pip install -e .
-      - run: pytest -q
+      - run: mypy --strict src/sarifkit
+      - run: pytest -q --cov=sarifkit --cov-branch --cov-fail-under=90
+      - run: python scripts/verify_wild_corpus.py
       - run: python -m build
+      - name: Clean-room wheel smoke install
+        run: |
+          python -m venv /tmp/sarifkit-consumer
+          /tmp/sarifkit-consumer/bin/pip install --no-deps dist/*.whl
+          /tmp/sarifkit-consumer/bin/python -c "import importlib.resources as r, sarifkit; assert sarifkit.__version__ == '0.1.1'; assert (r.files('sarifkit') / 'llms.txt').is_file(); assert (r.files('sarifkit') / 'py.typed').is_file()"
+          echo '{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"smoke"}},"results":[]}]}' | /tmp/sarifkit-consumer/bin/sarifkit validate - --json
