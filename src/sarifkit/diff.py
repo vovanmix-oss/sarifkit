@@ -26,23 +26,38 @@ def parse_unified_diff_line_map(patch_text: str) -> dict[str, list[tuple[int, in
     new_ln = 0
     in_hunk = False
 
+    def _flush_hunk_end() -> None:
+        if in_hunk and current_file:
+            file_maps[current_file][new_ln] = old_ln
+
     for raw_line in patch_text.splitlines():
         if raw_line.startswith("+++ "):
+            _flush_hunk_end()
             m = _DIFF_FILE_B_RE.match(raw_line)
             if m:
-                path = m.group(1).strip()
+                path = m.group(1).split("\t", 1)[0].strip()
+                if len(path) >= 2 and path[0] == '"' and path[-1] == '"':
+                    path = path[1:-1]
+                if path.startswith("b/"):
+                    path = path[2:]
                 current_file = None if path == "/dev/null" else normalize_artifact_uri(path)
                 if current_file:
                     file_maps.setdefault(current_file, {})
             in_hunk = False
             continue
         if raw_line.startswith("--- "):
+            _flush_hunk_end()
             in_hunk = False
             continue
         hm = _DIFF_HUNK_RE.match(raw_line)
         if hm and current_file:
-            old_ln = int(hm.group(1))
-            new_ln = int(hm.group(3))
+            _flush_hunk_end()
+            old_start = int(hm.group(1))
+            old_count = int(hm.group(2)) if hm.group(2) is not None else 1
+            new_start = int(hm.group(3))
+            new_count = int(hm.group(4)) if hm.group(4) is not None else 1
+            old_ln = old_start + 1 if old_count == 0 else old_start
+            new_ln = new_start + 1 if new_count == 0 else new_start
             in_hunk = True
             # Record anchor before hunk so lines shifted purely below previous hunks can interpolate
             file_maps[current_file][new_ln - 1] = old_ln - 1
@@ -57,6 +72,7 @@ def parse_unified_diff_line_map(patch_text: str) -> dict[str, list[tuple[int, in
             old_ln += 1
         elif raw_line.startswith("+"):
             new_ln += 1
+    _flush_hunk_end()
 
     # Convert each file's mapped anchors to sorted (new_line, delta_new_minus_old) pairs
     anchors_by_file: dict[str, list[tuple[int, int]]] = {}

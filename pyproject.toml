@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sarifkit-py"
-version = "0.1.0"
+version = "0.1.1"
 description = "Zero-dependency typed Python 3.10+ OASIS SARIF 2.1.0 + Errata 01 object model, validator, fingerprinter, multi-shard merger, git-diff baseline gate, and JUnit XML converter."
 readme = "README.md"
 license = "MIT"
@@ -37,4 +37,4 @@ sarifkit = "sarifkit.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-sarifkit = ["py.typed"]
+sarifkit = ["py.typed", "llms.txt"]

@@ -132,3 +132,84 @@ def test_merge_null_location_safety_and_junit_roundtrip(tmp_path: pathlib.Path) 
     assert run_cli(["validate", str(f_head)]) == 0
     assert run_cli(["diff", str(f_base), str(f_head), "--fail-on", "error"]) == 0
     assert normalize_artifact_uri("file:///C:/repo/src/../src/index.ts", "C:/repo") == "src/index.ts"
+
+
+def test_validator_rejects_booleans_and_empty_rules_index() -> None:
+    payload = {
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {"driver": {"name": "demo", "rules": []}},
+                "results": [
+                    {
+                        "ruleId": "R1",
+                        "ruleIndex": 0,
+                        "message": {"text": "bad index"},
+                        "locations": [
+                            {
+                                "physicalLocation": {
+                                    "artifactLocation": {"uri": "a.py"},
+                                    "region": {"startLine": True, "startColumn": False},
+                                }
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    issues = validate_sarif(payload)
+    paths = {i.path for i in issues}
+    assert "$.runs[0].results[0].ruleIndex" in paths
+    assert "$.runs[0].results[0].locations[0].region.startLine" in paths
+    assert "$.runs[0].results[0].locations[0].region.startColumn" in paths
+
+
+def test_diff_handles_u0_patch_and_tab_timestamps() -> None:
+    from sarifkit import SarifBuilder, diff_sarif_logs
+
+    base = SarifBuilder(tool_name="t").add_finding(rule_id="R1", message="msg", file="src/app.py", start_line=10).build()
+    head = SarifBuilder(tool_name="t").add_finding(rule_id="R1", message="msg", file="src/app.py", start_line=13).build()
+    patch = (
+        "--- a/src/app.py\t2026-01-01 00:00:00 +0000\n"
+        "+++ b/src/app.py\t2026-01-02 00:00:00 +0000\n"
+        "@@ -2,0 +3,3 @@\n"
+        "+# line 1\n"
+        "+# line 2\n"
+        "+# line 3\n"
+    )
+    rep = diff_sarif_logs(base, head, unified_diff=patch)
+    assert len(rep.new_results) == 0
+    assert len(rep.unchanged_results) == 1
+
+
+def test_convert_explicit_empty_fail_levels_and_doctype_rejection() -> None:
+    from sarifkit import SarifBuilder, junit_xml_to_sarif, sarif_to_junit_xml
+
+    log = SarifBuilder(tool_name="t").add_finding(rule_id="R1", message="err", level="error", file="a.py", start_line=1).build()
+    xml = sarif_to_junit_xml(log, fail_on_levels=set())
+    assert 'failures="0"' in xml
+
+    try:
+        junit_xml_to_sarif('<!DOCTYPE foo><testsuite name="s"/>')
+        raise AssertionError("Expected ValueError for DOCTYPE")
+    except ValueError:
+        pass
+
+
+def test_cli_validate_json_and_exit_2_on_missing_file(tmp_path) -> None:
+    import io, json as _json, contextlib
+    from sarifkit.cli import run_cli
+
+    missing = tmp_path / "nope.sarif"
+    assert run_cli(["validate", str(missing)]) == 2
+
+    good = tmp_path / "good.sarif"
+    good.write_text('{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ok"}},"results":[]}]}', encoding="utf-8")
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = run_cli(["validate", str(good), "--json"])
+    assert rc == 0
+    data = _json.loads(buf.getvalue())
+    assert data["valid"] is True
+    assert data["issueCount"] == 0

@@ -17,6 +17,10 @@ class ValidationIssue:
     message: str
 
 
+def _is_int(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
 def validate_sarif(payload: Any) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
     if isinstance(payload, SarifLog):
@@ -83,7 +87,7 @@ def validate_sarif(payload: Any) -> list[ValidationIssue]:
                 issues.append(ValidationIssue(f"{p}.kind", f"Invalid kind {res['kind']!r}."))
             if "ruleIndex" in res:
                 ri = res["ruleIndex"]
-                if not isinstance(ri, int) or ri < 0 or (isinstance(rules, list) and rules and ri >= len(rules)):
+                if not _is_int(ri) or ri < 0 or (isinstance(rules, list) and ri >= len(rules)):
                     issues.append(ValidationIssue(f"{p}.ruleIndex", f"Out-of-bounds ruleIndex {ri!r}."))
 
             # Validate §3.35.3 Suppressions (kind + status enum)
@@ -126,11 +130,11 @@ def validate_sarif(payload: Any) -> list[ValidationIssue]:
                         sc = reg.get("startColumn")
                         el = reg.get("endLine")
                         ec = reg.get("endColumn")
-                        if sl is not None and (not isinstance(sl, int) or sl < 1):
+                        if sl is not None and (not _is_int(sl) or sl < 1):
                             issues.append(ValidationIssue(f"{p}.locations[{l_idx}].region.startLine", "Must be >= 1."))
-                        if sc is not None and (not isinstance(sc, int) or sc < 1):
+                        if sc is not None and (not _is_int(sc) or sc < 1):
                             issues.append(ValidationIssue(f"{p}.locations[{l_idx}].region.startColumn", "Must be >= 1."))
-                        if isinstance(sl, int) and isinstance(el, int) and el < sl:
+                        if _is_int(sl) and _is_int(el) and el < sl:
                             issues.append(
                                 ValidationIssue(f"{p}.locations[{l_idx}].region.endLine", "endLine < startLine.")
                             )
@@ -138,8 +142,8 @@ def validate_sarif(payload: Any) -> list[ValidationIssue]:
                             isinstance(sl, int)
                             and isinstance(el, int)
                             and sl == el
-                            and isinstance(sc, int)
-                            and isinstance(ec, int)
+                            and _is_int(sc)
+                            and _is_int(ec)
                             and ec < sc
                         ):
                             issues.append(

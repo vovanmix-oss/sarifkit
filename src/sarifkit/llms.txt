@@ -1,0 +1,23 @@
+# sarifkit-py (`sarifkit`)
+
+Zero-dependency typed Python 3.10+ OASIS SARIF 2.1.0 + Errata 01 object model, validator, fingerprinter, multi-shard merger, git-diff baseline gate, and JUnit XML converter.
+
+## Install
+- `pip install sarifkit-py`
+
+## Python API (`import sarifkit`)
+- `SarifBuilder`, `SarifLog`, `Run`, `Result`, `Tool`, `ToolComponent`, `ReportingDescriptor`
+- `validate_sarif(payload) -> list[ValidationIssue]`
+- `merge_sarif_logs(logs, deduplicate_results=True) -> SarifLog`
+- `diff_sarif_logs(base, head, unified_diff=None) -> SarifDiffReport`
+- `sarif_to_junit_xml(log, fail_on_levels=None) -> str`, `junit_xml_to_sarif(xml_text) -> SarifLog`
+- `sarif_to_github_annotations(log) -> list[str]`
+
+## CLI (`sarifkit`)
+- `sarifkit validate <file.sarif> [--json]`
+- `sarifkit merge <a.sarif> <b.sarif> [-o out.sarif]`
+- `sarifkit diff <base.sarif> <head.sarif> [--patch diff.patch] [--fail-on error|warning|note|none] [--json|--format json|markdown]`
+- `sarifkit to-junit <in.sarif> [-o out.xml]`
+- `sarifkit from-junit <in.xml> [-o out.sarif]`
+- `sarifkit annotate <in.sarif>`
+- Exit codes: `0` clean/valid, `1` validation issues or diff gate breached, `2` usage/IO/parse error.

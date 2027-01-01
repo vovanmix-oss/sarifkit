@@ -14,7 +14,7 @@ def _clean_xml(s: str) -> str:
 
 
 def sarif_to_junit_xml(log: SarifLog, *, fail_on_levels: set[str] | None = None) -> str:
-    levels = fail_on_levels or {"error", "warning"}
+    levels = {"error", "warning"} if fail_on_levels is None else fail_on_levels
     root = ET.Element("testsuites")
     total_tests = 0
     total_failures = 0
@@ -71,8 +71,9 @@ def sarif_to_junit_xml(log: SarifLog, *, fail_on_levels: set[str] | None = None)
 
 def junit_xml_to_sarif(xml_text: str, *, tool_name: str = "junit", workspace_root: str | None = None) -> SarifLog:
     # Forbid DOCTYPE / entity expansion bombs before parsing
-    if "<!ENTITY" in xml_text.upper():
-        raise ValueError("XML external/custom entities are forbidden.")
+    upper_xml = xml_text.upper()
+    if "<!ENTITY" in upper_xml or "<!DOCTYPE" in upper_xml:
+        raise ValueError("XML DOCTYPE and custom entities are forbidden.")
     root = ET.fromstring(_clean_xml(xml_text))
     suites = [root] if root.tag.endswith("testsuite") else list(root.iter("testsuite"))
 
@@ -84,27 +85,25 @@ def junit_xml_to_sarif(xml_text: str, *, tool_name: str = "junit", workspace_roo
             file_attr = tc.attrib.get("file")
             line_attr = tc.attrib.get("line")
             for tag in ("failure", "error"):
-                el = tc.find(tag)
-                if el is None:
-                    continue
-                msg = el.attrib.get("message") or (el.text or "").strip() or f"{tc_name} failed"
-                body = (el.text or "").strip()
-                f_path = file_attr
-                ln = int(line_attr) if (line_attr and line_attr.isdigit()) else None
-                if not f_path and body:
-                    m = _STACK_LOC_RE.search(body)
-                    if m:
-                        f_path = m.group(1) or m.group(3)
-                        ln_str = m.group(2) or m.group(4)
-                        ln = int(ln_str) if ln_str and ln_str.isdigit() else 1
-                rule_id = f"{suite_name}/{el.attrib.get('type') or tag}"
-                builder.add_finding(
-                    rule_id=rule_id,
-                    message=msg,
-                    level="error",
-                    file=f_path or suite_name,
-                    start_line=ln or 1,
-                )
+                for el in tc.findall(tag):
+                    msg = el.attrib.get("message") or (el.text or "").strip() or f"{tc_name} failed"
+                    body = (el.text or "").strip()
+                    f_path = file_attr
+                    ln = int(line_attr) if (line_attr and line_attr.isdigit()) else None
+                    if not f_path and body:
+                        m = _STACK_LOC_RE.search(body)
+                        if m:
+                            f_path = m.group(1) or m.group(3)
+                            ln_str = m.group(2) or m.group(4)
+                            ln = int(ln_str) if ln_str and ln_str.isdigit() else 1
+                    rule_id = f"{suite_name}/{el.attrib.get('type') or tag}"
+                    builder.add_finding(
+                        rule_id=rule_id,
+                        message=msg,
+                        level="error",
+                        file=f_path or suite_name,
+                        start_line=ln or 1,
+                    )
     return builder.build()
 
 
